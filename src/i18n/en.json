@@ -367,5 +367,9 @@
   "请离线手抄，切勿截图、拍照或复制——任何人拿到它都能转走你的资产。": "Write it down offline; never screenshot, photograph, or copy it—anyone who gets it can move your assets.",
   "Pearl Hub 是开源项目，全部代码公开在 GitHub，没有广告和追踪。基础功能一直免费，捐赠和高级版的收入用来支付服务器和节点费用、维持更新。": "Pearl Hub is open source — all of its code is public on GitHub, with no ads and no tracking. The core features stay free; donations and Pro purchases pay for servers and nodes and keep it updated.",
   "已复制": "Copied",
-  "分享": "Share"
+  "分享": "Share",
+  "选择收款人": "Choose a recipient",
+  "自己的钱包": "My wallets",
+  "通讯录": "Contacts",
+  "钱包「{name}」": "Wallet “{name}”"
 }

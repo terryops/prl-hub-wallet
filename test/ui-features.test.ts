@@ -70,6 +70,33 @@ test("a send previews as a receipt: the contact's name, and the amount on the co
   assert.ok(button(tree, "确认发送 1,234.56789 PRL")); assert.ok(button(tree, "返回修改"));
   assert.equal(all(tree, (e) => e.props?.className === "receipt-actions").length, 1);
 });
+test("send: the address book lists your other wallets (not read-only ones) before contacts, and names a pasted one", async () => {
+  const view = { ...base, wallets: [...base.wallets,
+    { id: "two", name: "Cold", address: vectors.addresses[2], primaryAddress: vectors.addresses[1], index: 3 },
+    { id: "three", name: "Watched", address: vectors.addresses[3], primaryAddress: vectors.addresses[3], index: 0, watch: true }] };
+  const app = mount(view, [{ id: "contact", name: "Saved name", address: vectors.cases[0].to, note: "" }]);
+  all(app.render(), (e) => e.type === "button" && e.props?.["aria-label"] === "↑ 转账")[0].props.onClick(); await tick();
+  const select = all(app.render(), (e) => e.type === "select" && e.props?.["aria-label"] === "地址簿")[0];
+  const groups = all(select, (e) => e.type === "optgroup");
+  assert.deepEqual(groups.map((g) => g.props.label), ["我的钱包", "通讯录"]);
+  assert.deepEqual(all(groups[0], (e) => e.type === "option").map((o) => o.props.value), [vectors.addresses[1]]);
+  assert.deepEqual(all(groups[1], (e) => e.type === "option").map((o) => o.props.value), [vectors.cases[0].to]);
+  assert.equal(content(all(select, (e) => e.type === "option")[0]), "选择收款人");
+  select.props.onChange({ target: { value: vectors.addresses[1] } });
+  let tree = app.render();
+  assert.equal(content(all(tree, (e) => e.props?.className === "payee")[0]), "钱包「Cold」");
+  assert.equal(button(tree, "保存到地址簿"), undefined);
+  all(tree, (e) => e.type === "input" && e.props?.["aria-label"] === "收款地址")[0].props.onChange({ target: { value: vectors.cases[0].to } });
+  tree = app.render();
+  assert.equal(content(all(tree, (e) => e.props?.className === "payee")[0]), "Saved name");
+});
+test("send: with no other wallet the address book is the contact list as before", async () => {
+  const app = mount(base, [{ id: "contact", name: "Saved name", address: vectors.cases[0].to, note: "" }]);
+  all(app.render(), (e) => e.type === "button" && e.props?.["aria-label"] === "↑ 转账")[0].props.onClick(); await tick();
+  const select = all(app.render(), (e) => e.type === "select" && e.props?.["aria-label"] === "地址簿")[0];
+  assert.equal(all(select, (e) => e.type === "optgroup").length, 0);
+  assert.deepEqual(all(select, (e) => e.type === "option").map(content), ["选择联系人", `Saved name · ${vectors.cases[0].to.slice(0, 10)}…${vectors.cases[0].to.slice(-6)}`]);
+});
 test("Android: a second tap on confirm before the fingerprint prompt shows doesn't ask again or send twice", async () => {
   const asked: string[] = []; let grant!: (secret: string) => void;
   const app = mount(base, [], { deviceSecret: (title) => { asked.push(title); return new Promise((resolve) => { grant = resolve; }); } });
