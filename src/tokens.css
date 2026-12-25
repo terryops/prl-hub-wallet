@@ -21,6 +21,7 @@
   --warn: #906b17;
   --hover: #e8edfc;
   --selected: #e8eefe;
+  --segment: #fff;
   --on-blue: #fff;
   --warning-bg: #fff6d9;
   --warning-line: #efd998;
@@ -48,6 +49,7 @@
     --warn: #e9c96e;
     --hover: #293956;
     --selected: #26395f;
+    --segment: #3a4b6b;
     --on-blue: #101724;
     --warning-bg: #393224;
     --warning-line: #665434;

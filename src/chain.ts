@@ -31,7 +31,11 @@ export const indexerHeaders = (base: string, headers?: HeadersInit) => {
 export type IO = { addresses?: string[]; value?: string; hex?: string };
 export type ChainTx = { txid: string; blockHeight?: number; blockTime?: number; confirmations?: number; fees?: string; vin?: IO[]; vout?: IO[] };
 type Account = { balance: string; unconfirmedBalance: string; transactions?: ChainTx[]; page?: number; totalPages?: number; tokens?: { name: string; path?: string }[] };
-export type Snapshot = { network: Network; walletId: string; balance: string; pending: string; utxos: UTXO[]; history: { txid: string; time: number; confirmations: number; delta: string; amount?: string; fee?: string; address?: string; sent?: boolean }[]; page: number; hasMore: boolean; changeAddresses: string[]; addressPaths?: Record<string, string>; scanHeight?: number; time: number; indexer?: string };
+/// One transaction of a history list. `height`: its block, absent while unconfirmed.
+export type HistoryRow = { txid: string; time: number; height?: number; confirmations: number; delta: string; amount?: string; fee?: string; address?: string; sent?: boolean };
+/// History read page by page from one indexer, newest first.
+export type HistoryPages = { network: Network; walletId: string; history: HistoryRow[]; page: number; hasMore: boolean; indexer?: string };
+export type Snapshot = HistoryPages & { balance: string; pending: string; utxos: UTXO[]; changeAddresses: string[]; addressPaths?: Record<string, string>; scanHeight?: number; time: number };
 export function transactionPeer(tx: ChainTx, mine: ReadonlySet<string>) {
   const own = (io: IO) => (io.addresses || []).some((a) => mine.has(a.toLowerCase()));
   const sent = (tx.vin || []).some(own);
@@ -128,7 +132,7 @@ export function mergeUTXOs(groups: UTXO[][]): UTXO[] {
   return [...result.values()];
 }
 /// History rows as seen from the addresses in `mine` (lower case).
-export function historyRows(txs: ChainTx[], mine: ReadonlySet<string>): Snapshot["history"] {
+export function historyRows(txs: ChainTx[], mine: ReadonlySet<string>): HistoryRow[] {
   const ownValue = (rows: IO[]) => rows.reduce((sum, io) => sum + ((io.addresses || []).some((a) => mine.has(a.toLowerCase())) ? BigInt(io.value || "0") : 0n), 0n);
   return txs.map((tx) => {
     const peer = transactionPeer(tx, mine), received = ownValue(tx.vout || []), spent = ownValue(tx.vin || []);
@@ -137,8 +141,26 @@ export function historyRows(txs: ChainTx[], mine: ReadonlySet<string>): Snapshot
     // pearlhub.net's watch wallet since 2026-10-26 (prl-hub alerts/src/chain.js).
     const paid = peer.sent ? (tx.vout || []).filter((io) => !(io.addresses || []).some((a) => mine.has(a.toLowerCase()))).reduce((n, io) => n + BigInt(io.value || "0"), 0n) : 0n;
     const lost = spent > received ? spent - received : 0n;
-    return { txid: tx.txid, time: tx.blockTime || 0, confirmations: tx.confirmations || 0, delta: (received - spent).toString(), amount: (peer.sent ? (lost > 0n && lost < paid ? lost : paid) : received).toString(), fee: tx.fees || "0", ...peer };
+    return { txid: tx.txid, time: tx.blockTime || 0, ...(tx.blockHeight && tx.blockHeight > 0 ? { height: tx.blockHeight } : {}), confirmations: tx.confirmations || 0, delta: (received - spent).toString(), amount: (peer.sent ? (lost > 0n && lost < paid ? lost : paid) : received).toString(), fee: tx.fees || "0", ...peer };
   }).sort((a, b) => b.time - a.time);
+}
+/// One page of the wallet's sends alone, for 交易记录's 发出: a mining wallet's history is nearly all payouts,
+/// so its sends can sit dozens of pages down. `account`: a read-only wallet's address, or the public key and
+/// the change addresses found so far.
+export async function loadSends(account: { address: string } | { publicKey: string; knownChange: string[]; paths?: Record<string, string> }, network: Network, walletId: string, page = 1, bases = indexers(network)): Promise<HistoryPages> {
+  const size = 10, query = `details=txs&filter=inputs&page=${page}&pageSize=${size}`;
+  const { data, base } = await requestFrom<Account>(bases, "address" in account ? `/api/v2/address/${account.address}?${query}` : `/api/v2/xpub/${account.publicKey}?${query}&tokens=used`);
+  const found = data.transactions || [];
+  // Asked for a page past the end, Blockbook repeats the last one, under that one's number.
+  const past = (data.page ?? page) !== page;
+  const mine = "address" in account ? new Set([account.address.toLowerCase()])
+    : new Set([...addressMap(account.publicKey, network).keys(), ...account.knownChange, ...Object.keys(account.paths || {}), ...(data.tokens || []).flatMap((t) => typeof t.name === "string" ? [t.name] : [])].map((a) => a.toLowerCase()));
+  return {
+    network, walletId, page, indexer: base, history: past ? [] : historyRows(found, mine).filter((tx) => tx.sent),
+    // A filtered answer doesn't count its matches: once they fill a page, totalPages is -1 on every page,
+    // so a full page may have another behind it.
+    hasMore: !past && (data.totalPages === -1 ? found.length >= size : page < (data.totalPages || 1)),
+  };
 }
 /// A read-only wallet's refresh (iOS BlockbookClient.account(address:)): balance and one history page of the
 /// one address it watches, from Blockbook's /address/ (same balance fields as /xpub/). No keys, UTXOs or

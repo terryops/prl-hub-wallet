@@ -1,6 +1,6 @@
 import { createVault, keyFromPassword, open, seal, bytes64, type Envelope } from "./vault.ts";
 import { checkedMnemonic, newMnemonic, xpub, derived, addressMap, parseAmount, planTransaction, signTransaction, maxAmount, outpoint, isAddress, type Network, type VaultData, type Pending, type Wallet } from "./wallet.ts";
-import { loadAccount, loadWatch, estimateFee, indexers, indexerHeaders, pinned, txCopies, alreadyKnown, OWN_MAINNET, type Snapshot } from "./chain.ts";
+import { loadAccount, loadWatch, loadSends, estimateFee, indexers, indexerHeaders, pinned, txCopies, alreadyKnown, OWN_MAINNET, type HistoryPages, type Snapshot } from "./chain.ts";
 import { txDetail, rawTxid, type TxDetail } from "./transactions.ts";
 import { CONTACTS, saveContact, removeContact } from "./contacts.ts";
 import { applyWebWallets, supersede, watchName, webRows } from "./watch.ts";
@@ -12,7 +12,7 @@ import { nockStatus, nockRefresh, nockShown, nockCheck, nockPrepare, nockMax, no
 // Defined per module (not imported) so the Chrome build folds it even across shared chunks.
 declare const __PEARL_ANDROID__: boolean | undefined;
 const ANDROID = typeof __PEARL_ANDROID__ !== "undefined" && __PEARL_ANDROID__ === true;
-const VAULT = "pearl.wallet.v1", SESSION = "wallet.session", REVIEW = "wallet.review", SNAPSHOT = "wallet.snapshot", LOCK_MS = 5 * 60000;
+const VAULT = "pearl.wallet.v1", SESSION = "wallet.session", REVIEW = "wallet.review", SNAPSHOT = "wallet.snapshot", SENDS = "wallet.sends", LOCK_MS = 5 * 60000;
 let lockEpoch = 0;
 const assertEpoch = (epoch: number) => {
   if (epoch !== lockEpoch) throw new Error("操作已取消，钱包已锁定。");
@@ -56,12 +56,18 @@ async function passwordData(password: string) {
   const key = await keyFromPassword(password, bytes64.decode(e.salt));
   try { return await open(e, key); } finally { key.fill(0); }
 }
+/// What was last read of the open wallet: its snapshot, and its sends on their own once 发出 was opened.
+async function history(data: VaultData) {
+  const stored = await chrome.storage.session.get([SNAPSHOT, SENDS]);
+  const open = <T extends HistoryPages>(pages: T | undefined) => pages?.walletId === data.selected && pages.network === data.network ? pages : undefined;
+  return { snapshot: open(stored[SNAPSHOT] as Snapshot | undefined), sends: open(stored[SENDS] as HistoryPages | undefined) };
+}
 async function status() {
   const epoch = lockEpoch;
   const exists = !!await envelope();
   try {
     const { data } = await loaded();
-    const snapshot = (await chrome.storage.session.get(SNAPSHOT))[SNAPSHOT] as Snapshot | undefined;
+    const { snapshot, sends } = await history(data);
     assertEpoch(epoch);
     return { exists, locked: false, network: data.network, selected: data.selected,
       wallets: data.wallets.map((w) => {
@@ -71,14 +77,16 @@ async function status() {
         return { id: w.id, name: w.name, index: w.receiveIndex, primaryAddress: derived(key, data.network, 0, 0).address, address: derived(key, data.network, 0, w.receiveIndex).address };
       }),
       pending: data.pending.filter((p) => p.walletId === data.selected && p.network === data.network).map(({ hex: _hex, inputs: _inputs, ...p }) => p),
-      snapshot: snapshot?.walletId === data.selected && snapshot.network === data.network ? snapshot : undefined };
+      snapshot, sends };
   } catch { return { exists, locked: true }; }
 }
-async function refresh(page = 1, scan = false) {
+/// `more`: the next history page (加载更多) instead of the newest one.
+async function refresh({ more = false, scan = false } = {}): Promise<Snapshot> {
   const epoch = lockEpoch;
   const { data } = await loaded(), w = data.wallets.find((w) => w.id === data.selected)!;
-  const prior = (await chrome.storage.session.get(SNAPSHOT))[SNAPSHOT] as Snapshot | undefined;
-  const previous = prior?.walletId === w.id && prior.network === data.network ? prior : undefined;
+  const { snapshot: previous } = await history(data);
+  if (more && previous && !previous.hasMore) return previous;
+  const page = more && previous ? previous.page + 1 : 1;
   // 加载更多 reads from the index page 1 came from, so the pages can't straddle two indexes.
   const bases = page > 1 && previous?.indexer ? pinned(data.network, previous.indexer, true) : undefined;
   if (w.watch) {
@@ -88,7 +96,7 @@ async function refresh(page = 1, scan = false) {
     const current = await loaded();
     assertEpoch(epoch);
     if (current.data.selected !== w.id || current.data.network !== data.network) throw new Error("钱包已切换，请刷新。");
-    return keepPages(snapshot, previous, page);
+    return keep(SNAPSHOT, joinPages(snapshot, previous));
   }
   const snapshot = await loadAccount(xpub(w.mnemonic, data.network), data.network, w.id, w.changeAddresses?.[data.network] || [], page, scan, { paths: w.addressPaths?.[data.network], fromHeight: w.scanHeight?.[data.network], active: () => assertEpoch(epoch), bases });
   const current = await loaded();
@@ -112,24 +120,37 @@ async function refresh(page = 1, scan = false) {
   current.data.pending = current.data.pending.filter(p => !confirmed.has(p));
   await save(current.data);
   assertEpoch(epoch);
-  return keepPages(snapshot, previous, page);
+  return keep(SNAPSHOT, joinPages(snapshot, previous));
 }
-/// Saves a refresh's snapshot, keeping the pages 加载更多 already loaded where that is safe.
-async function keepPages(snapshot: Snapshot, previous: Snapshot | undefined, page: number) {
-  // Older pages are kept only from the same index (see above).
-  const same = !!previous && previous.indexer === snapshot.indexer;
-  // A page-1 refresh keeps the older pages loaded with 加载更多 only while its first page still reaches a
-  // transaction that was already confirmed: everything older than that was loaded before, so nothing is
-  // skipped. Unconfirmed entries are not carried over, since they may have left the mempool.
-  const keep = same && previous.page > 1 && snapshot.history.some((tx) => (previous.history.find((old) => old.txid === tx.txid)?.confirmations || 0) > 0);
-  if (same && (page > 1 || keep)) {
-    const history = new Map(previous.history.filter((tx) => page > 1 || tx.confirmations > 0).map((tx) => [tx.txid, tx]));
-    snapshot.history.forEach((tx) => history.set(tx.txid, tx));
-    snapshot.history = [...history.values()].sort((a, b) => b.time - a.time);
-    if (page === 1) { snapshot.page = previous.page; snapshot.hasMore = previous.hasMore; }
-  }
-  await chrome.storage.session.set({ [SNAPSHOT]: snapshot });
-  return snapshot;
+/// Reads the open wallet's sends: the newest page, or the next older one (`more`).
+async function refreshSends(more: boolean) {
+  const epoch = lockEpoch;
+  const { data } = await loaded(), w = data.wallets.find((w) => w.id === data.selected)!;
+  const { snapshot, sends: previous } = await history(data);
+  if (more && previous && !previous.hasMore) return;
+  const page = more && previous ? previous.page + 1 : 1;
+  if (w.watch && !isAddress(w.watch, data.network)) throw new Error("watch-network");
+  const sends = await loadSends(w.watch ? { address: w.watch } : { publicKey: xpub(w.mnemonic, data.network), knownChange: w.changeAddresses?.[data.network] || [], paths: w.addressPaths?.[data.network] },
+    data.network, w.id, page, page > 1 ? pinned(data.network, previous!.indexer, true) : pinned(data.network, snapshot?.indexer));
+  assertEpoch(epoch);
+  await keep(SENDS, joinPages(sends, previous));
+}
+async function keep<T extends HistoryPages>(key: string, pages: T) {
+  await chrome.storage.session.set({ [key]: pages });
+  return pages;
+}
+/// A page just read, joined with the pages 加载更多 already loaded where that is safe.
+function joinPages<T extends HistoryPages>(read: T, previous: T | undefined): T {
+  // Older pages are kept only from the same index (see refresh).
+  if (!previous || previous.indexer !== read.indexer) return read;
+  const older = read.page > 1;
+  // A newest page keeps the older ones only while it still reaches a transaction that was already
+  // confirmed: everything older than that was loaded before, so nothing is skipped. Unconfirmed entries
+  // are not carried over, since they may have left the mempool.
+  if (!older && !(previous.page > 1 && read.history.some((tx) => (previous.history.find((old) => old.txid === tx.txid)?.confirmations || 0) > 0))) return read;
+  const history = new Map(previous.history.filter((tx) => older || tx.confirmations > 0).map((tx) => [tx.txid, tx]));
+  read.history.forEach((tx) => history.set(tx.txid, tx));
+  return { ...read, history: [...history.values()].sort((a, b) => b.time - a.time), ...(older ? {} : { page: previous.page, hasMore: previous.hasMore }) };
 }
 /// What the indexers know of a transaction: its confirmations in the copy furthest along (on 2026-10-20 the
 /// official indexer showed a mined transaction as unconfirmed for hours), "missing" only when every indexer
@@ -389,7 +410,8 @@ async function handle(m: Message, epoch: number) {
     } finally { key.fill(0); }
     await chrome.storage.session.remove(REVIEW); return status();
   }
-  if (m.command === "refresh") { await refresh(Number.isSafeInteger(m.page) ? Number(m.page) : 1, m.scan === true); return status(); }
+  if (m.command === "refresh") { await refresh({ more: m.more === true, scan: m.scan === true }); return status(); }
+  if (m.command === "sends") { await refreshSends(m.more === true); return status(); }
   if (m.command === "fee") {
     // From the index the balance on screen came from, like the native app's send screen.
     const shown = (await chrome.storage.session.get(SNAPSHOT))[SNAPSHOT] as Snapshot | undefined;
@@ -423,7 +445,7 @@ async function handle(m: Message, epoch: number) {
   }
   if (m.command === "prepare") {
     if (m.donation === true && !canDonate(data.network, derived(xpub(w.mnemonic, data.network), data.network, 0, 0).address!, derived(xpub(w.mnemonic, data.network), data.network, 0, w.receiveIndex).address!)) throw new Error("当前钱包不能捐赠。");
-    const snapshot = await refresh(1, m.recovery === true);
+    const snapshot = await refresh({ scan: m.recovery === true });
     const refreshed = (await loaded()).data;
     const reserved = new Set(refreshed.pending.filter((p) => p.network === data.network).flatMap((p) => p.inputs));
     const utxos = snapshot.utxos.filter((u) => (u.confirmations || 0) > 0 && !reserved.has(outpoint(u)) && (m.recovery !== true || snapshot.changeAddresses.includes(u.address || "")));
@@ -507,8 +529,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.url?.split("?")[0].split("#")[0] !== chrome.runtime.getURL("index.html") || !message || typeof message.command !== "string") return false;
   if (message.command === "lock") { lock().then((data) => reply({ ok: true, data }), () => reply({ ok: false, error: "锁定失败。" })); return true; }
   const epoch = lockEpoch;
-  // Transaction lookups only read: they neither wait behind a refresh or send nor hold one up.
-  const independent = ["account-login", "account-state", "contact-link", "tx-detail", "tx-rebroadcast"].includes(message.command) || message.command.startsWith("nock-");
+  // Transaction lookups and the list of sends only read: they neither wait behind a refresh or send nor hold one up.
+  const independent = ["account-login", "account-state", "contact-link", "sends", "tx-detail", "tx-rebroadcast"].includes(message.command) || message.command.startsWith("nock-");
   const work = independent ? handle(message, epoch) : enqueue(() => handle(message, epoch));
   work.then((data) => reply({ ok: true, data }), (error) => reply({ ok: false, error: error instanceof Error ? error.message : "操作失败。" }));
   return true;

@@ -101,7 +101,7 @@ try {
   assert.ok((await page.locator(".qr").getAttribute("src")).startsWith("data:image/"));
   await page.getByRole("button", { name: "关闭", exact: true }).click(); check("receive QR and native-compatible address rotation");
   await page.getByRole("button", { name: "交易记录", exact: true }).click();
-  assert.equal(await page.locator(".transaction").count(), 1); check("transaction history");
+  await page.locator(".history-row").waitFor(); assert.equal(await page.locator(".history-row").count(), 1); check("transaction history");
   await page.getByRole("button", { name: "↑ 转账" }).click();
   await page.getByLabel("收款地址", { exact: true }).fill(vectors.cases[0].to);
   await page.getByLabel("转账金额", { exact: true }).fill("1");

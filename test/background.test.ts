@@ -332,7 +332,7 @@ test('a first-page refresh keeps history pages loaded with load-more unless it w
   const ids = (r: any) => r.data.snapshot.history.map((h: any) => parseInt(h.txid, 16));
   try {
     assert.deepEqual(ids(await rpc('refresh')), [30, 29, 28]);
-    const more = await rpc('refresh', { page: 2 });
+    const more = await rpc('refresh', { more: true });
     assert.deepEqual(ids(more), [30, 29, 28, 20, 19]); assert.equal(more.data.snapshot.hasMore, false);
     // The unconfirmed transaction left the mempool and a new one arrived.
     pages = [[tx(31), tx(29), tx(28)], [tx(20), tx(19)]];
@@ -342,6 +342,39 @@ test('a first-page refresh keeps history pages loaded with load-more unless it w
     pages = [[tx(42), tx(41), tx(40)], [tx(39), tx(31)], [tx(29), tx(28)]];
     const reset1 = await rpc('refresh');
     assert.deepEqual(ids(reset1), [42, 41, 40]); assert.equal(reset1.data.snapshot.page, 1); assert.equal(reset1.data.snapshot.hasMore, true);
+  } finally { globalThis.fetch = original; }
+});
+test('发出 reads the sends alone, a page at a time, apart from the history and only for the open wallet', async () => {
+  await reset({ ...data, pending: [] }); const original = fetch, own = vectors.addresses[0], to = vectors.cases[0].to;
+  const tx = (n: number, sent: boolean, confirmations = 3) => ({ txid: n.toString(16).padStart(64, '0'), blockTime: 1000 + n, blockHeight: 500 + n, confirmations,
+    vin: [{ addresses: [sent ? own : to], value: '30' }], vout: [{ addresses: [sent ? to : own], value: '20' }] });
+  let sends = Array.from({ length: 20 }, (_, i) => tx(100 - i, true)); const asked: string[] = [];
+  globalThis.fetch = async url => {
+    const u = new URL(String(url)), page = Number(u.searchParams.get('page')), size = Number(u.searchParams.get('pageSize'));
+    if (u.pathname.includes('/utxo/')) return Response.json([]);
+    if (u.searchParams.get('filter') !== 'inputs') return Response.json({ balance: '0', page, totalPages: 9, transactions: u.pathname.includes('/xpub/') ? [tx(200, false)] : [] });
+    if (size === 10) asked.push(u.searchParams.get('page')!);
+    // As Blockbook answers: no page count once the matches fill a page, and the last page again past the end.
+    const last = Math.max(1, Math.ceil(sends.length / size)), at = Math.min(page, last);
+    return Response.json({ balance: '0', page: at, totalPages: sends.length >= size ? -1 : 1, transactions: sends.slice((at - 1) * size, at * size) });
+  };
+  const ids = (r: any) => r.data.sends.history.map((h: any) => parseInt(h.txid, 16));
+  try {
+    assert.equal((await rpc('refresh')).data.sends, undefined);
+    const first = await rpc('sends'); assert.equal(first.ok, true, first.error);
+    assert.deepEqual(ids(first), Array.from({ length: 10 }, (_, i) => 100 - i)); assert.equal(first.data.sends.hasMore, true);
+    assert.deepEqual(first.data.sends.history[0], { txid: sends[0].txid, time: 1100, height: 600, confirmations: 3, delta: '-30', amount: '20', fee: '0', sent: true, address: to });
+    assert.equal(first.data.snapshot.history.length, 1, 'the history itself gets no rows from it');
+    assert.equal(ids(await rpc('sends', { more: true })).length, 20);
+    // Exactly two full pages: the third is the second again, which says the list has ended.
+    const end = await rpc('sends', { more: true }); assert.equal(ids(end).length, 20); assert.equal(end.data.sends.hasMore, false);
+    await rpc('sends', { more: true }); assert.deepEqual(asked, ['1', '2', '3']);
+    // A new send, still unconfirmed, joins the pages already loaded; it is gone once it leaves the mempool.
+    const before = sends; sends = [tx(101, true, 0), ...before];
+    assert.deepEqual(ids(await rpc('sends')), Array.from({ length: 21 }, (_, i) => 101 - i));
+    sends = before; const kept = await rpc('sends');
+    assert.equal(ids(kept).length, 20); assert.equal(kept.data.sends.page, 3); assert.equal(kept.data.sends.hasMore, false);
+    assert.equal((await rpc('network', { network: 'testnet' })).data.sends, undefined);
   } finally { globalThis.fetch = original; }
 });
 test('contact sync after sign-in waits for a contact save instead of overwriting it', async () => {
@@ -516,9 +549,9 @@ test('加载更多 reads from the index page 1 came from, and a refresh from ano
     assert.equal(first.data.snapshot.indexer, 'https://pearlhub.net/node');
     ownUp = false; asked.length = 0;
     // Our index went down after page 1: page 2 doesn't silently continue on the other index.
-    assert.equal((await rpc('refresh', { page: 2 })).ok, false); assert.ok(asked.every((x) => x === 'own'));
+    assert.equal((await rpc('refresh', { more: true })).ok, false); assert.ok(asked.every((x) => x === 'own'));
     ownUp = true;
-    assert.equal((await rpc('refresh', { page: 2 })).data.snapshot.history.length, 2);
+    assert.equal((await rpc('refresh', { more: true })).data.snapshot.history.length, 2);
     // Page 1 from the official index now: the pages loaded from ours are dropped.
     ownUp = false;
     const switched = await rpc('refresh'); assert.equal(switched.ok, true, switched.error);

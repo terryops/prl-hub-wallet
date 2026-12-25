@@ -65,11 +65,11 @@ try {
   await closeDialog();
   console.log("PASS receipt: high-fee warning, grouped address copies as the address, amount + fee = total, fits 320–1280 px light/dark");
 
-  await button("交易记录").click(); assert.equal(await page.locator(".transaction").count(), 3); assert.equal(await page.locator(".peer").count(), 2);
-  for (const peer of await page.locator(".peer code").evaluateAll((codes) => codes.map((c) => c.title))) assert.equal(peer, vectors.cases[0].to);
-  assert.equal(await page.locator(".peer strong").count(), 2);
-  await page.locator(".peer-copy").first().click(); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), vectors.cases[0].to);
-  console.log("PASS B3 receipt source, largest outgoing external address, hidden self-send, copy and contact names");
+  await button("交易记录").click(); assert.equal(await page.locator(".history-row").count(), 3);
+  // The receipt names its source and the send its recipient (a contact); a sweep within the wallet has neither and shows its fee.
+  const contact = await page.locator(".history-party").allInnerTexts(); assert.equal(contact.length, 2); assert.equal(contact[0], contact[1]); assert.ok(!contact[0].startsWith("prl1"));
+  assert.deepEqual(await page.locator(".history-row b").allInnerTexts(), ["+1.0000", "−1.0000", "−0.00001"]);
+  console.log("PASS B3 receipt source, largest outgoing external address, hidden self-send and contact names");
 
   await button("支持开发者").click(); await button("5 PRL").click(); await button("确认捐赠").waitFor();
   const receipt = page.locator("dialog .grouped-address"); assert.equal(await receipt.locator("span").count(), 16);

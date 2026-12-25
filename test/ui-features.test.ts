@@ -34,9 +34,9 @@ function mount(view: any = base, raw: any[] = [], android?: { deviceSecret: (tit
     // The Android build: main.tsx reads __PEARL_ANDROID__, and the vault password comes from the shell's fingerprint prompt.
     __PEARL_ANDROID__: !!android,
     chrome: { i18n: { getUILanguage: () => "zh-CN" }, runtime: { getManifest: () => ({ version: "0.2.0" }), async sendMessage(message: any) {
-      calls.push(message); return { ok: true, data: message.command === "generate" ? { mnemonic: PHRASE } : ["select", "rename", "watch-remove", "delete"].includes(message.command) ? view : message.command === "fee" ? { fee: 50000, estimated: true } : message.donation ? { id: "review", to: donation.DONATION_ADDRESS, donation: true, network: "mainnet", amount: "500000000", fee: "12300", change: "1000" } : { id: "send", to: vectors.cases[0].to, network: "mainnet", amount: "123456789000", fee: "600000", change: "0" } };
+      calls.push(message); return { ok: true, data: message.command === "generate" ? { mnemonic: PHRASE } : ["select", "rename", "watch-remove", "delete", "sends"].includes(message.command) ? view : message.command === "fee" ? { fee: 50000, estimated: true } : message.donation ? { id: "review", to: donation.DONATION_ADDRESS, donation: true, network: "mainnet", amount: "500000000", fee: "12300", change: "1000" } : { id: "send", to: vectors.cases[0].to, network: "mainnet", amount: "123456789000", fee: "600000", change: "0" } };
     } } },
-    require: (name: string) => name === "react" ? React : name === "react-dom/client" ? { createRoot: () => ({ render: (element: Element) => { root = element; } }) } : android && name.includes("android/native.ts") ? { ...android, walletCopy: () => ({ ...androidCopy["zh-Hans"], confirmNote: "Fingerprint" }), secureScreen() {}, forgetDeviceSecret: async () => {}, openSecuritySettings() {}, publishWalletWidget() {}, BridgeError: class extends Error {} } : android && name.includes("android-host.ts") ? { pearlHost: () => undefined } : name.includes("UpdateBanner.tsx") ? { useAndroidUpdate: () => ({ latest: undefined, dismiss() {} }), UpdateBanner: "UpdateBanner" } : name.includes("SendReceipt.tsx") ? { SendReceipt: "SendReceipt" } : name.includes("receipt.ts") ? receipt : name.includes("wallet.ts") ? wallet : name.includes("chain.ts") ? { origin: () => "https://unused.invalid" } : name.includes("i18n/") ? i18n : name.includes("market.ts") ? market : name.includes("feature-copy.ts") ? featureCopy : name.includes("contacts.ts") ? contacts : name.includes("donation.ts") ? donation : name.includes("web-links.ts") ? webLinks : name.includes("security-overview.ts") ? securityOverview : name.includes("account-copy.ts") ? accountCopy : name.includes("transactions.ts") ? transactions : {},
+    require: (name: string) => name === "react" ? React : name === "react-dom/client" ? { createRoot: () => ({ render: (element: Element) => { root = element; } }) } : android && name.includes("android/native.ts") ? { ...android, walletCopy: () => ({ ...androidCopy["zh-Hans"], confirmNote: "Fingerprint" }), secureScreen() {}, forgetDeviceSecret: async () => {}, openSecuritySettings() {}, publishWalletWidget() {}, BridgeError: class extends Error {} } : android && name.includes("android-host.ts") ? { pearlHost: () => undefined } : name.includes("UpdateBanner.tsx") ? { useAndroidUpdate: () => ({ latest: undefined, dismiss() {} }), UpdateBanner: "UpdateBanner" } : name.includes("SendReceipt.tsx") ? { SendReceipt: "SendReceipt" } : name.includes("History.tsx") ? { HistoryList: "HistoryList" } : name.includes("receipt.ts") ? receipt : name.includes("wallet.ts") ? wallet : name.includes("chain.ts") ? { origin: () => "https://unused.invalid" } : name.includes("i18n/") ? i18n : name.includes("market.ts") ? market : name.includes("feature-copy.ts") ? featureCopy : name.includes("contacts.ts") ? contacts : name.includes("donation.ts") ? donation : name.includes("web-links.ts") ? webLinks : name.includes("security-overview.ts") ? securityOverview : name.includes("account-copy.ts") ? accountCopy : name.includes("transactions.ts") ? transactions : {},
   });
   return { render: () => { cursor = 0; return root.type(); }, calls };
 }
@@ -123,24 +123,17 @@ test("Android: recent transaction rows open the same transaction detail as the f
   rows[0].props.onClick();
   assert.equal(dialogTitle(app.render()), "交易详情");
 });
-test("history renders contact names and copy controls separately from opening the transaction details", () => {
-  const app = mount(historyView, [{ id: "contact", name: "Saved name", address: vectors.cases[0].to, note: "" }]);
+test("交易记录 hands the wallet's lists to HistoryList; a row opens its details; the lookup takes a txid or explorer link only", async () => {
+  const sends = { history: [], hasMore: false }, app = mount({ ...historyView, sends }, [{ id: "contact", name: "Saved name", address: vectors.cases[0].to, note: "" }]);
+  const list = () => all(app.render(), (e) => e.type === "HistoryList")[0];
+  assert.equal(list(), undefined);
   button(app.render(), "交易记录").props.onClick();
-  const tree = app.render(); assert.equal(all(tree, (e) => e.props?.className === "peer").length, 1);
-  assert.equal(content(tree).includes("Saved name"), true);
-  assert.ok(button(tree, "复制"));
-  // Each row shows its txid with its own copy button and opens 交易详情; explorer links live in the details.
-  assert.equal(all(tree, (e) => e.type === "button" && e.props?.["aria-label"] === "复制交易 ID").length, 2);
-  assert.equal(all(tree, (e) => e.type === "button" && e.props?.["aria-label"] === "交易详情").length, 2);
-  assert.equal(all(tree, (e) => e.type === "a" && e.props?.href?.includes("/tx/")).length, 0);
-});
-test("a history row opens its details; the lookup takes a txid or explorer link and refuses anything else", () => {
-  const app = mount(historyView);
-  button(app.render(), "交易记录").props.onClick();
-  const rows = all(app.render(), (e) => e.type === "article" && e.props?.className === "transaction");
-  // A click on the row opens it; one on its copy buttons doesn't.
-  rows[1].props.onClick({ target: { closest: () => ({}) } }); assert.equal(dialogTitle(app.render()), "");
-  rows[1].props.onClick({ target: { closest: () => null } });
+  assert.equal(list().props.lists.snapshot, historyView.snapshot); assert.equal(list().props.lists.sends, sends); assert.equal(list().props.lang, "zh-Hans");
+  assert.equal(list().props.payee(vectors.cases[0].to), "Saved name"); assert.equal(list().props.payee(vectors.addresses[1]), undefined);
+  assert.equal(app.calls.length, 0);
+  await list().props.load("sends", true);
+  assert.deepEqual({ ...app.calls.pop() }, { command: "sends", more: true, expectedWalletId: base.selected, expectedNetwork: base.network });
+  list().props.onOpen("22".repeat(32));
   const tree = app.render(); assert.equal(dialogTitle(tree), "交易详情");
   const detail = () => all(app.render(), (e) => typeof e.props?.txid === "string" && typeof e.props?.load === "function");
   assert.deepEqual(detail().map((e) => [e.props.txid, e.props.explorer]), [["22".repeat(32), "https://unused.invalid/tx/" + "22".repeat(32)]]);

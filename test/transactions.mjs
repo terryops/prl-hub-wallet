@@ -37,14 +37,11 @@ try {
   const dialog = page.locator("dialog[open]");
 
   await button("交易记录").click();
-  const row = page.locator(".transaction").first();
-  await row.locator(".tx-id").waitFor();
+  const row = page.locator(".history-row").first();
+  await row.waitFor();
   await fits(page, "history at 360 px");
   await page.screenshot({ path: `${output}/history-360.png` });
-  await row.getByRole("button", { name: "复制交易 ID" }).click();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), receipt.txid);
-  assert.equal(await dialog.count(), 0, "copying the txid doesn't open the details");
-  await row.click({ position: { x: 12, y: 14 } });
+  await row.click();
   await dialog.locator("h2", { hasText: "交易详情" }).waitFor();
   await dialog.locator(".tx-status.confirmed", { hasText: "已确认" }).waitFor();
   const text = await dialog.innerText();
@@ -58,13 +55,13 @@ try {
   await fits(page, "details at 360 px");
   await page.screenshot({ path: `${output}/details-360.png` });
   await button("关闭").click();
-  // The detail button opens the same panel from the keyboard.
-  await page.locator(".transaction").nth(1).getByRole("button", { name: "交易详情" }).focus();
+  // A row opens the same panel from the keyboard.
+  await page.locator(".history-row").nth(1).focus();
   await page.keyboard.press("Enter");
   await dialog.locator("code", { hasText: "55".repeat(32) }).waitFor();
   await dialog.getByText("没有找到这笔交易。刚发出的交易可能要稍等片刻才能查到。", { exact: true }).waitFor();
   await button("关闭").click();
-  pass("history rows copy their txid and open 交易详情 (status, facts, own rows named, explorer link)");
+  pass("history rows open 交易详情 (status, facts, own rows named, txid copy, explorer link)");
 
   await page.getByRole("button", { name: "交易查询", exact: true }).click();
   await dialog.locator("h2", { hasText: "交易查询" }).waitFor();

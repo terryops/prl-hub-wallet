@@ -1,13 +1,13 @@
 {
   "name": "pearl-hub-wallet",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "build:android": "tsc --noEmit && vite build --config vite.android.config.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "qa": "node test/browser.mjs && node test/features.mjs && node test/review-ui.mjs && node test/transactions.mjs && node test/nock.mjs",
+    "qa": "node test/browser.mjs && node test/features.mjs && node test/review-ui.mjs && node test/transactions.mjs && node test/history.mjs && node test/nock.mjs",
     "qa:review": "npm run build && node test/review-ui.mjs",
     "qa:android": "npm run build:android && node test/android-wallets.mjs",
     "package": "npm run build && python3 package.py",
@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "qa:features": "node test/features.mjs",
     "qa:transactions": "node test/transactions.mjs",
+    "qa:history": "node test/history.mjs",
     "qa:edge": "PRL_QA_BROWSER=msedge PRL_QA_HEADED=1 node test/features.mjs",
     "store:screenshots": "node test/store-screenshots.mjs",
     "store:status": "node scripts/store-release.mjs status",

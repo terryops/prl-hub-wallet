@@ -65,7 +65,7 @@ try {
     for (const theme of ['light','dark']) { await page.emulateMedia({colorScheme:theme});await fits(`${l}: wallet ${theme}`); }
     await button(l,'地址簿').click();await page.locator('.contact strong').filter({hasText:'QA Exchange'}).waitFor();await fits(`${l}: contacts`);
     await page.locator('.contact summary').click();await button(l,'编辑联系人').click();await fits(`${l}: contact editor`);await button(l,'取消').click();
-    await button(l,'交易记录').click();await page.locator('.peer strong').filter({hasText:'QA Exchange'}).waitFor();await fits(`${l}: counterparty`);
+    await button(l,'交易记录').click();await page.locator('.history-party').filter({hasText:'QA Exchange'}).waitFor();await fits(`${l}: counterparty`);
     await button(l,'钱包').click();
     assert.equal(await page.locator('.wallet-switcher > span:not(.icon)').textContent(),'My 钱包 {amount}');
     await button(l,'↓ 收款').click();await page.getByAltText(texts[l]['收款地址二维码']).waitFor();

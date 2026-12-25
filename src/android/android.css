@@ -6,13 +6,13 @@
   color-scheme: light;
   --page-bg: #f4f6fc; --surface: #fff; --soft: #f1f4fb; --line: #e6eaf3; --muted: #667088; --text: #24314d;
   --blue: #5478ed; --blue-text: #355fea; --blue-strong: #466dec; --green: #1f7e67; --red: #cb3660; --warn: #906b17;
-  --hover: #e8edfc; --selected: #e8eefe; --on-blue: #fff; --warning-bg: #fff6d9; --warning-line: #efd998;
+  --hover: #e8edfc; --selected: #e8eefe; --segment: #fff; --on-blue: #fff; --warning-bg: #fff6d9; --warning-line: #efd998;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page-bg: #101724; --surface: #182132; --soft: #202c41; --line: #2c374c; --muted: #95a2ba; --text: #e4eaf7;
   --blue: #8faaff; --blue-text: var(--blue); --blue-strong: var(--blue); --green: #6ad4ac; --red: #ff83a5; --warn: #e9c96e;
-  --hover: #293956; --selected: #26395f; --on-blue: #101724; --warning-bg: #393224; --warning-line: #665434;
+  --hover: #293956; --selected: #26395f; --segment: #3a4b6b; --on-blue: #101724; --warning-bg: #393224; --warning-line: #665434;
 }
 :root[data-theme="light"] .balance-card, :root[data-theme="light"] .balance-actions {
   --hero-text: #21384f; --hero-secondary: #536c87; --hero-price: #355f93; --hero-chip: rgb(255 255 255 / .9);
@@ -32,7 +32,7 @@
 }
 :root[data-palette="mono"][data-theme="dark"] {
   --page-bg: #18191d; --surface: #24262b; --soft: #2c2f35; --line: #3a3d44; --text: #f3f5f8; --muted: #a3a8b2;
-  --blue: #adc8ef; --blue-text: #adc8ef; --blue-strong: #416ed0; --on-blue: #fff; --hover: #30333a; --selected: #31363f;
+  --blue: #adc8ef; --blue-text: #adc8ef; --blue-strong: #416ed0; --on-blue: #fff; --hover: #30333a; --selected: #31363f; --segment: #474b54;
 }
 
 /* In the app the wallet fills its tab; the confirmation replaces the password fields. */
