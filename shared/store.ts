@@ -25,6 +25,7 @@ export const pools = [
   "Kryptex",
   "Jetski",
   "Peryn",
+  "Pearlhash.io",
   "F2Pool",
 ];
 export const alive = <T extends Item>(items: T[]) =>

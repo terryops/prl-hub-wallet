@@ -254,6 +254,32 @@ test("a full change scan over more spends than a call accepts as arguments still
   try { assert.equal((await loadAccount(vectors.xpub, "mainnet", "test", [], 1, true)).scanHeight, pages * 100 + 98); }
   finally { globalThis.fetch = original; }
 });
+test("a change scan pages through 100 and more sends, whose number the indexer doesn't give", async () => {
+  // As Blockbook really answers a filtered read (checked on /xpub/ and /address/, 2026-12-25): totalPages is
+  // -1 once the matches fill a page, and a page past the end is the last one again, under its own number.
+  const original = globalThis.fetch;
+  try {
+    for (const [sends, reads] of [[99, 1], [100, 2], [200, 3], [250, 3]]) {
+      const asked: number[] = [];
+      globalThis.fetch = async (url) => {
+        const u = new URL(String(url));
+        if (u.pathname.includes("/utxo/")) return Response.json([]);
+        if (u.searchParams.get("filter") !== "inputs") return Response.json({ balance: "0", page: 1, totalPages: 1, transactions: [] });
+        asked.push(Number(u.searchParams.get("page")));
+        const page = Math.min(asked.at(-1)!, Math.ceil(sends / 100)), first = (page - 1) * 100;
+        // Newest first. The oldest send alone pays change to an internal address only this scan can find.
+        const transactions = Array.from({ length: Math.min(100, sends - first) }, (_, i) => first + i).map((i) => ({
+          txid: i.toString(16).padStart(64, "0"), blockHeight: 1000 - i, confirmations: 1 + i,
+          vout: i === sends - 1 ? [{ addresses: [derived(vectors.xpub, "mainnet", 1, 150).address!], value: "1" }] : [],
+        }));
+        return Response.json({ balance: "0", page, totalPages: sends >= 100 ? -1 : 1, transactions });
+      };
+      const s = await loadAccount(vectors.xpub, "mainnet", "test", []);
+      assert.deepEqual(asked, Array.from({ length: reads }, (_, i) => i + 1), `${sends} sends`);
+      assert.equal(s.scanHeight, 1000); assert.ok(s.changeAddresses.includes(derived(vectors.xpub, "mainnet", 1, 150).address!), `${sends} sends`);
+    }
+  } finally { globalThis.fetch = original; }
+});
 // Two mainnet indexers (see indexers() in src/chain.ts): Pearl Hub's own through its gateway, then the official one.
 const OWN = "https://pearlhub.net/node", OFFICIAL = "https://blockbook.pearlresearch.ai";
 /// A fetch that answers per indexer; records [indexer, path, key header] per request.

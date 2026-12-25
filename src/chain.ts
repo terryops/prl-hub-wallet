@@ -181,7 +181,11 @@ export async function loadAccount(publicKey: string, network: Network, walletId:
   const spent: ChainTx[] = [];
   for (let p = 1, pages = 1; p <= pages; p++) {
     const data = await historyPage(`/api/v2/xpub/${publicKey}?details=txs&tokens=used&filter=inputs&page=${p}&pageSize=100${from}`);
-    pages = data.totalPages || 1;
+    // A page past the end is the last one again, under its own number.
+    if ((data.page ?? p) !== p) break;
+    // A filtered answer doesn't count its matches: once they fill a page, totalPages is -1 on every
+    // page, so a full page may have another behind it.
+    pages = data.totalPages === -1 ? p + ((data.transactions || []).length < 100 ? 0 : 1) : data.totalPages || 1;
     if (!Number.isSafeInteger(pages) || pages < 1 || pages > 1000000) throw new Error("找零扫描响应无效。");
     for (const token of data.tokens || []) if (token.path) registerAddressPath(publicKey, network, token.name, token.path);
     spent.push(...data.transactions || []);
